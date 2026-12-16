@@ -23,6 +23,12 @@ jobs:
           - os: windows-2025
             name: windows-x64
             command: dist:win
+          - os: macos-15
+            name: macos-arm64
+            command: dist:mac
+          - os: macos-15-intel
+            name: macos-x64
+            command: dist:mac
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -32,6 +38,12 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm test
       - run: npm run ${{ matrix.command }}
+      - if: runner.os == 'macOS'
+        name: Verify DMG and test packaged app
+        run: |
+          hdiutil verify release/*.dmg
+          app=(release/mac*/Reformato.app/Contents/MacOS/Reformato)
+          node scripts/smoke-release.cjs "${app[0]}"
       - if: runner.os == 'Linux'
         name: Test packaged AppImage
         run: |
@@ -60,6 +72,7 @@ jobs:
           path: |
             release/*.AppImage
             release/*.deb
+            release/*.dmg
             release/Reformato-Setup-*.exe
             release/*.blockmap
             release/latest*.yml

@@ -1,5 +1,12 @@
 # Histórico de versões
 
+## 1.1.0 — Compressão de imagens e vídeos
+
+- Comprima arquivos por nível, redução percentual ou tamanho máximo em KB, MB e GB.
+- Escolha o formato por arquivo ou mantenha a extensão original quando compatível.
+- Confira tamanho original, resultado e economia. O app verifica o limite antes de salvar e não sobrescreve originais.
+- Novos alvos de distribuição para macOS em Apple Silicon e Intel.
+
 ## 1.0.1 — MP4 mais rápido sem placa de vídeo
 
 - Modo Automático reaproveita vídeo H.264 ou HEVC em MOV, M4V e MKV compatíveis, convertendo apenas o áudio quando necessário.

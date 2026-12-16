@@ -10,6 +10,8 @@ O Reformato usa dependências de terceiros sujeitas às suas próprias licenças
 
 ## FFmpeg, instalado separadamente
 
+Avisos dos binários macOS: [Apple Silicon](https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/darwin-arm64.LICENSE) e [Intel](https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/darwin-x64.LICENSE).
+
 Os instaladores do Reformato não incluem o binário FFmpeg. Ao escolher **Baixar motor de conversão**, o app baixa o executável diretamente dos [artefatos upstream do ffmpeg-static `b6.1.1`](https://github.com/eugeneware/ffmpeg-static/releases/tag/b6.1.1), valida o SHA-256 e o chama como processo separado.
 
 Essas compilações são GPLv3 e mantêm as condições dos seus distribuidores: [John Van Sickle — Linux](https://johnvansickle.com/ffmpeg/) e [Gyan Doshi — Windows](https://www.gyan.dev/ffmpeg/builds/). Os avisos originais estão disponíveis para [Linux](https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/linux-x64.LICENSE) e [Windows](https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1/win32-x64.LICENSE). Veja também [FFmpeg: licença e código-fonte](https://ffmpeg.org/legal.html).

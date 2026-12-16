@@ -1,7 +1,7 @@
 # Distribuição
 
 1. Sincronize `package.json`, `package-lock.json` e a seção `## X.Y.Z — Título` em `CHANGELOG.md`.
-2. Execute os testes e confirme que **Build desktop** passou no Linux e no Windows.
+2. Execute os testes e confirme que **Build desktop** passou no Linux, Windows e macOS (arm64 e x64). Verifique os DMGs nos respectivos Macs e inclua ambos na release e nos checksums. O macOS usa atualização manual, sem Developer ID ou notarização nesta configuração.
 3. Em uma release com a tag `vX.Y.Z`, anexe o AppImage, o pacote DEB, o instalador NSIS, seu `.blockmap`, `latest-linux.yml`, `latest.yml` e `SHA256SUMS.txt`.
 4. Não renomeie arquivos depois de gerar os metadados. Os campos `path`, `sha512` e `size` devem corresponder aos instaladores anexados.
 5. Crie a release inicialmente como rascunho e publique-a como estável e **Latest** somente após verificar os anexos.

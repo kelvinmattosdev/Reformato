@@ -7,6 +7,8 @@ const path = require('node:path')
 
 const base = 'https://github.com/eugeneware/ffmpeg-static/releases/download/b6.1.1'
 const builds = {
+  'darwin-arm64': { size: 45568216, hash: 'a90e3db6a3fd35f6074b013f948b1aa45b31c6375489d39e572bea3f18336584' },
+  'darwin-x64': { size: 78862176, hash: 'ebdddc936f61e14049a2d4b549a412b8a40deeff6540e58a9f2a2da9e6b18894' },
   'linux-x64': { size: 79826272, hash: 'e7e7fb30477f717e6f55f9180a70386c62677ef8a4d4d1a5d948f4098aa3eb99' },
   'win32-x64': { size: 82797568, hash: '04e1307997530f9cf2fe35cba2ca7e8875ca91da02f89d6c7243df819c94ad00' },
 }

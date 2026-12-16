@@ -162,10 +162,10 @@ function transcodeBitmap(input, inputCodec, output, outputCodec, executable, out
   ], () => 'Não foi possível processar a imagem BMP.', executable)
 }
 
-async function encodeImage(input, source, target, output, executable) {
+async function openImage(input, source, directory, executable) {
   let imageInput = input
   if (source === 'bmp') {
-    imageInput = path.join(path.dirname(output), 'entrada-bmp.png')
+    imageInput = path.join(directory, 'entrada-bmp.png')
     await transcodeBitmap(input, 'bmp', imageInput, 'png', executable)
   }
   const image = sharp(imageInput, { limitInputPixels: imagePixelLimit, failOn: 'error' })
@@ -174,7 +174,11 @@ async function encodeImage(input, source, target, output, executable) {
     throw new Error('O conteúdo da imagem não corresponde à extensão.')
   }
   if (metadata.pages > 1) throw new Error('Imagens animadas ou com várias páginas ainda não são compatíveis.')
-  const oriented = image.autoOrient()
+  return { image: image.autoOrient(), metadata }
+}
+
+async function encodeImage(input, source, target, output, executable) {
+  const { image: oriented } = await openImage(input, source, path.dirname(output), executable)
   switch (canonical(target)) {
     case 'jpg': return oriented.flatten({ background: '#ffffff' }).jpeg({ quality: 90 }).toFile(output)
     case 'png': return oriented.png().toFile(output)
@@ -230,4 +234,5 @@ async function convertFile(input, target, destination, executable, options) {
   }
 }
 
-module.exports = { convertFile, formatsFor, sourceFormat, needsFfmpeg, videoProfiles, supported: [...imageOutputs, ...audio, ...video] }
+module.exports = { convertFile, formatsFor, sourceFormat, needsFfmpeg, videoProfiles, runFfmpeg,
+  openImage, saveWithoutOverwrite, supported: [...imageOutputs, ...audio, ...video] }

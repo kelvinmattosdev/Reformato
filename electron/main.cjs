@@ -5,6 +5,7 @@ const path = require('node:path')
 const { pathToFileURL } = require('node:url')
 const { convertFile, sourceFormat, formatsFor, needsFfmpeg, videoProfiles, supported } = require('./conversion.cjs')
 const { resolveDestination } = require('./destination.cjs')
+const { compressionFormats, compressFile, byteLimit } = require('./compression.cjs')
 const { createEngine } = require('./engine.cjs')
 const { createUpdates, getChangelog } = require('./releases.cjs')
 
@@ -50,7 +51,10 @@ async function importFiles(paths) {
     const id = randomUUID()
     inputFiles.set(id, file)
     knownPaths.set(file, id)
-    files.push({ id, name: path.basename(file), format: path.extname(file).slice(1).toLowerCase(), formats, size: metadata.size })
+    const extension = path.extname(file).slice(1).toLowerCase()
+    const targets = compressionFormats(format)
+    files.push({ id, name: path.basename(file), format: extension, formats, compressionFormats: targets,
+      size: metadata.size, compressionTarget: targets.includes(extension) ? extension : targets[0] })
   }
   return { files, skipped }
 }
@@ -119,7 +123,12 @@ app.whenReady().then(async () => {
     const ids = new Set()
     for (const job of jobs) {
       const file = inputFiles.get(job?.id)
-      if (!file || ids.has(job.id) || !formatsFor(sourceFormat(file)).includes(job.target)) throw new Error('Conversão inválida.')
+      if (!file || ids.has(job.id) || typeof job.target !== 'string') throw new Error('Conversão inválida.')
+      const source = sourceFormat(file)
+      if (job.compression !== undefined) {
+        if (!compressionFormats(source).includes(job.target)) throw new Error('Compressão inválida.')
+        byteLimit(Number.MAX_SAFE_INTEGER, job.compression)
+      } else if (!formatsFor(source).includes(job.target)) throw new Error('Conversão inválida.')
       ids.add(job.id)
     }
     running = true
@@ -131,16 +140,18 @@ app.whenReady().then(async () => {
       const executable = requiresEngine ? await engine.locate() : undefined
       if (requiresEngine && !executable) return { engineRequired: true }
       destination = folder
-      for (const { id, target } of jobs) {
+      for (const { id, target, compression } of jobs) {
         send('conversion:progress', { id, state: 'running', error: null, detail: null })
         try {
-          const output = await convertFile(inputFiles.get(id), target, folder, executable, {
-            videoProfile,
-            onProgress: (detail) => send('conversion:progress', { id, state: 'running', detail }),
-          })
-          send('conversion:progress', { id, state: 'done', output })
+          const onProgress = (detail) => send('conversion:progress', { id, state: 'running', detail })
+          const result = compression
+            ? await compressFile(inputFiles.get(id), compression, folder, executable, onProgress, target)
+            : { output: await convertFile(inputFiles.get(id), target, folder, executable, {videoProfile, onProgress}) }
+          send('conversion:progress', { id, state: 'done', ...result })
         } catch (error) {
           const diagnostic = {
+            LIMIT_UNREACHABLE: 'Não foi possível atingir o limite. Tente um tamanho maior ou uma redução menor.',
+            ALREADY_FITS: 'O original já cabe no limite. Nenhuma cópia foi criada.',
             EACCES: 'Sem permissão para ler o arquivo ou gravar na pasta de saída.',
             EPERM: 'Sem permissão para ler o arquivo ou gravar na pasta de saída.',
             ENOSPC: 'Não há espaço suficiente na pasta de saída.',

@@ -1,5 +1,11 @@
-export type ImportedFile = { id: string; name: string; format: string; formats: string[]; size: number }
-export type Job = { id: string; target: string }
+export type ImportedFile = { id: string; name: string; format: string; formats: string[]; size: number; compressionTarget?: string; compressionFormats: string[] }
+export type CompressionLevel = 'low' | 'medium' | 'high' | 'extreme'
+export type CompressionUnit = 'KB' | 'MB' | 'GB'
+export type Compression =
+  | { mode: 'level'; value: CompressionLevel }
+  | { mode: 'percent'; value: string }
+  | { mode: 'size'; value: string; unit: CompressionUnit }
+export type Job = { id: string; target: string; compression?: Compression }
 export type VideoProfile = 'automatic' | 'compatible' | 'light'
 export type VideoProgress = {
   phase: 'analyzing' | 'encode' | 'copy' | 'copyVideo' | 'finalizing'
@@ -8,7 +14,7 @@ export type VideoProgress = {
   total?: number
   speed?: number
 }
-export type Progress = { id: string; state: 'running' | 'done' | 'error'; error?: string | null; output?: string; detail?: VideoProgress | null }
+export type Progress = { id: string; state: 'running' | 'done' | 'error'; error?: string | null; output?: string; outputSize?: number; detail?: VideoProgress | null }
 export type Update = {
   state: 'idle' | 'checking' | 'available' | 'downloading' | 'ready' | 'latest' | 'manual' | 'error' | 'unpublished' | 'dev'
   version?: string

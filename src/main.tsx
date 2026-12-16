@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ArrowDownToLine, ArrowLeftRight, ArrowRight, Check, ChevronDown, CircleAlert, FileArchive, FileAudio, FileImage, FileVideo, FolderClosed, History, Layers, LoaderCircle, LockKeyhole, Monitor, Moon, Plus, RefreshCw, Settings2, Sun, X } from 'lucide-react'
-import type { Engine, Entry, ImportedFile, Progress, Update, VideoProfile, VideoProgress } from './desktop'
+import { ArrowDownToLine, ArrowLeftRight, ArrowRight, Check, ChevronDown, CircleAlert, FileArchive, FileAudio, FileImage, FileVideo, FolderClosed, History, Layers, LoaderCircle, LockKeyhole, Minimize2, Monitor, Moon, Plus, RefreshCw, Settings2, Sun, X } from 'lucide-react'
+import type { Compression, Engine, Entry, ImportedFile, Job, Progress, Update, VideoProfile, VideoProgress } from './desktop'
+import { compressionError, CompressionControls, CompressionResult, compressionSize, defaultCompression } from './compression'
 import mediaFormats from '../shared/media-formats.json'
 import './style.css'
 
 type Theme = 'system' | 'light' | 'dark'
-type Row = ImportedFile & { target: string; state: 'waiting' | Progress['state']; output?: string; error?: string | null; detail?: VideoProgress | null }
+type Mode = 'convert' | 'compress'
+type RowProgress = Omit<Progress, 'id' | 'state'> & { state: 'waiting' | Progress['state'] }
+type Row = ImportedFile & { target: string; spec: Compression; convert: RowProgress; compress: RowProgress }
+const queued: RowProgress = { state: 'waiting' }
 type View = 'settings' | 'changelog' | 'fresh' | 'engine'
 const api = window.reformato
 const themes = [{ id: 'system', label: 'Sistema', Icon: Monitor }, { id: 'light', label: 'Claro', Icon: Sun }, { id: 'dark', label: 'Escuro', Icon: Moon }] as const
@@ -87,7 +91,7 @@ function Changelog({ entries }: { entries: Entry[] }) {
   </div> : <p className="muted">Nenhuma nota de versão disponível.</p>
 }
 
-function FormatLegend() {
+function FormatLegend({ mode }: { mode: Mode }) {
   const [open, setOpen] = useState<string | null>(null)
 
   useEffect(() => {
@@ -100,6 +104,7 @@ function FormatLegend() {
   }, [open])
 
   return groups.map(({ label, Icon, values }, index) => {
+    if (mode === 'compress' && label === 'Áudio') return null
     const tooltipId = `supported-formats-${index}`
     const close = () => setOpen((current) => current === label ? null : current)
     return <div className="format-legend-item" key={label}
@@ -117,7 +122,9 @@ function FormatLegend() {
 
 function App() {
   const [theme, setTheme] = useState(getTheme)
-  const [rows, setRows] = useState<Row[]>([])
+  const [mode, setMode] = useState<Mode>('convert')
+  const [files, setRows] = useState<Row[]>([])
+  const activeMode = useRef<Mode>('convert')
   const [destination, setDestination] = useState('')
   const [folderError, setFolderError] = useState('')
   const folderInput = useRef<HTMLInputElement>(null)
@@ -152,7 +159,8 @@ function App() {
   useEffect(() => {
     if (!api) return
     const stopProgress = api.onProgress(({ id, ...progress }) => {
-      setRows((current) => current.map((row) => row.id === id ? { ...row, ...progress } : row))
+      const operation = activeMode.current
+      setRows((current) => current.map((row) => row.id === id ? { ...row, [operation]: { ...row[operation], ...progress } } : row))
     })
     const stopUpdates = api.onUpdate(setUpdate)
     const stopEngine = api.onEngine(setEngine)
@@ -167,13 +175,17 @@ function App() {
     return () => { stopProgress(); stopUpdates(); stopEngine() }
   }, [])
 
-  const waiting = rows.filter((row) => row.state === 'waiting' || row.state === 'error')
-  const commonFormats = waiting[0]?.formats.filter((format) => waiting.every((row) => row.formats.includes(format))) ?? []
-  const shared = waiting[0]?.target && waiting.every((row) => row.target === waiting[0].target) ? waiting[0].target : ''
+  const compressing = mode === 'compress'
+  const rows = files.map((row) => ({ ...row, ...row[mode] }))
+  const waiting = rows.filter((row) => (!compressing || row.compressionTarget) && (row.state === 'waiting' || row.state === 'error'))
+  const commonFormats = !compressing ? waiting[0]?.formats.filter((format) => waiting.every((row) => row.formats.includes(format))) ?? [] : []
+  const shared = !compressing && waiting[0]?.target && waiting.every((row) => row.target === waiting[0].target) ? waiting[0].target : ''
+  const byId = compressing ? new Map(waiting.map((row) => [row.id, compressionError(row.spec, row.size)])) : new Map<string, string>()
+  const invalid = [...byId.values()].some(Boolean)
   const completed = rows.filter((row) => row.state === 'done').length
   const failed = rows.filter((row) => row.state === 'error').length
   const activeVideo = rows.find((row) => row.state === 'running')?.detail
-  const mp4Video = rows.some((row) => row.state !== 'done' && row.target === 'mp4' && groups[2].values.includes(row.format))
+  const mp4Video = !compressing && rows.some((row) => row.state !== 'done' && row.target === 'mp4' && groups[2].values.includes(row.format))
   const busy = running || update.state === 'downloading'
   const hasDestination = destination.trim().length > 0
 
@@ -187,7 +199,7 @@ function App() {
     try {
       const result = await (files ? api.dropFiles(files) : api.chooseFiles())
       if (result.skipped) setNotice(`${result.skipped} ${result.skipped === 1 ? 'item ignorado' : 'itens ignorados'}: formato não compatível, pasta ou limite da fila.`)
-      setRows((previous) => [...previous, ...result.files.map((file): Row => ({ ...file, target: file.formats[0], state: 'waiting' }))])
+      setRows((previous) => [...previous, ...result.files.map((file): Row => ({ ...file, target: file.formats[0], spec: defaultCompression, convert: queued, compress: queued }))])
     } catch {
       setNotice('Não foi possível adicionar os arquivos. Tente selecionar até 1.000 itens.')
     }
@@ -213,12 +225,16 @@ function App() {
   }
 
   async function start() {
-    if (!api || busy || !hasDestination || !waiting.length) return
+    if (!api || busy || !hasDestination || !waiting.length || invalid) return
     setNotice('')
     setFolderError('')
     setRunning(true)
+    activeMode.current = mode
     try {
-      const result = await api.convert(waiting.map(({ id, target }) => ({ id, target })), destination, videoProfile)
+      const jobs = waiting.map(({ id, target, compressionTarget, spec }): Job => compressing && compressionTarget
+        ? { id, target: compressionTarget, compression: spec }
+        : { id, target })
+      const result = await api.convert(jobs, destination, videoProfile)
       if ('engineRequired' in result) setView('engine')
       else if ('error' in result) setFolderError(result.error)
       else setDestination(result.destination)
@@ -230,13 +246,17 @@ function App() {
   }
 
   function setTarget(id: string, target: string) {
-    setRows((current) => current.map((row) => row.id === id ? { ...row, target, state: 'waiting', error: undefined } : row))
+    setRows((current) => current.map((row) => row.id === id ? { ...row, target, convert: queued } : row))
+  }
+
+  function setCompression(id: string, spec: Compression) {
+    setRows((current) => current.map((row) => row.id === id ? { ...row, spec, compress: queued } : row))
   }
 
   function setBatch(target: string) {
     if (!target) return
-    setRows((current) => current.map((row) => (row.state === 'waiting' || row.state === 'error') && row.formats.includes(target)
-      ? { ...row, target, state: 'waiting', error: undefined } : row))
+    setRows((current) => current.map((row) => (row.convert.state === 'waiting' || row.convert.state === 'error') && row.formats.includes(target)
+      ? { ...row, target, convert: queued } : row))
   }
 
   async function closeDialog() {
@@ -259,7 +279,7 @@ function App() {
 
   const updateButton = update.state === 'available' ? `Atualizar para v${update.version}` : update.state === 'manual' ? 'Abrir releases' : update.state === 'ready' ? 'Instalar e reiniciar' : 'Verificar agora'
   const engineLabel = {
-    missing: 'Baixe o FFmpeg uma vez (cerca de 80 MB) para converter áudio, vídeo e BMP. Os arquivos não são enviados ao GitHub.',
+    missing: 'Baixe o FFmpeg uma vez (cerca de 80 MB) para processar áudio, vídeo e BMP. Os arquivos não são enviados ao GitHub.',
     downloading: `Baixando e verificando o FFmpeg… ${engine.percent ?? 0}%`,
     ready: 'FFmpeg instalado. As conversões funcionam offline.',
     unsupported: 'O motor não está disponível para esta plataforma.',
@@ -280,7 +300,7 @@ function App() {
   }
 
   return <>
-    <a className="skip" href="#workspace">Ir para a área de conversão</a>
+    <a className="skip" href="#workspace">Ir para a área de trabalho</a>
     <header className="topbar">
       <div className="topbar-inner">
         <div className="brand"><img src="./reformato.svg" width="34" height="34" alt="" /><strong>Reformato</strong></div>
@@ -293,14 +313,19 @@ function App() {
       </div>
     </header>
 
-    <main id="workspace" tabIndex={-1} className="workspace">
-      <div className="intro" data-enter>
-        <div className="overline"><span /> ESTÚDIO DE CONVERSÃO</div>
-        <h1>Conversor de arquivos</h1>
-        <p>Troque o formato de imagens, áudios e vídeos em lote.</p>
+    <main id="workspace" tabIndex={-1} className={`workspace workspace-${mode}`}>
+      <div className="intro">
+        <div>
+          <h1>{compressing ? 'Compressor de arquivos' : 'Conversor de arquivos'}</h1>
+          <p>{compressing ? 'Reduza o tamanho de imagens e vídeos em lote.' : 'Troque o formato de imagens, áudios e vídeos em lote.'}</p>
+        </div>
+        <div className="mode-switch" role="group" aria-label="Modo de trabalho">
+          <button type="button" aria-pressed={!compressing} disabled={busy} onClick={() => setMode('convert')}><ArrowLeftRight size={15} aria-hidden="true" />Converter</button>
+          <button type="button" aria-pressed={compressing} disabled={busy} onClick={() => setMode('compress')}><Minimize2 size={15} aria-hidden="true" />Comprimir</button>
+        </div>
       </div>
 
-      {!api && <p className="notice" role="status">Abra o Reformato pelo Electron para selecionar e converter arquivos.</p>}
+      {!api && <p className="notice" role="status">Abra o aplicativo Reformato para processar seus arquivos.</p>}
       {notice && <p className="notice" role="status"><CircleAlert size={17} />{notice}<button className="icon-button" aria-label="Dispensar aviso" onClick={() => setNotice('')}><X size={16} /></button></p>}
 
       <div className="work-grid">
@@ -309,53 +334,70 @@ function App() {
           onDragLeave={() => { dragDepth.current = Math.max(0, dragDepth.current - 1); if (!dragDepth.current) setDragging(false) }}
           onDrop={onDrop}>
           <div className="panel-head">
-            <div className="panel-heading"><Layers size={18} /><h2 id="queue-title">Fila de conversão</h2>{rows.length > 0 && <span className="count">{rows.length}</span>}</div>
+            <div className="panel-heading"><Layers size={18} /><h2 id="queue-title">{compressing ? 'Fila de compressão' : 'Fila de conversão'}</h2>{rows.length > 0 && <span className="count">{rows.length}</span>}</div>
             {rows.length > 0 && <button className="button quiet small" disabled={busy || !api} onClick={() => void addFiles()}><Plus size={16} /> Adicionar</button>}
           </div>
           {rows.length === 0 ? <div className="drop-zone">
             <div className="conversion-mark" aria-hidden="true">
               <span className="tile tile-source"><FileImage size={24} /></span>
-              <span className="tile-arrow"><ArrowLeftRight size={21} /></span>
-              <span className="tile tile-target"><FileAudio size={24} /></span>
+              <span className="tile-arrow">{compressing ? <Minimize2 size={21} /> : <ArrowLeftRight size={21} />}</span>
+              <span className={`tile tile-target${compressing ? ' tile-compact' : ''}`}>{compressing ? <FileImage size={18} /> : <FileAudio size={24} />}</span>
             </div>
             <h3>{dragging ? 'Solte os arquivos aqui' : 'Arraste arquivos para cá'}</h3>
-            <p>Você pode adicionar vários de uma só vez.</p>
+            <p>{compressing ? 'Adicione imagens e vídeos. Defina a meta de cada arquivo.' : 'Você pode adicionar vários de uma só vez.'}</p>
             <button className="button secondary" disabled={busy || !api} onClick={() => void addFiles()}><Plus size={17} /> Escolher arquivos</button>
           </div> : <ul className="file-list" aria-label="Arquivos da fila">
             {rows.map((row) => {
               const Icon = groups.find((group) => group.values.includes(row.format))?.Icon ?? FileArchive
-              return <li className={`file-row row-${row.state}`} key={row.id}>
+              const supported = !compressing || !!row.compressionTarget
+              return <li className={`file-row row-${row.state}${compressing ? ' compression-row' : ''}`} key={row.id}>
                 <div className="file-icon"><Icon size={19} /></div>
                 <div className="file-meta">
                   <strong title={row.name}>{row.name}</strong>
-                  <span title={row.error ?? row.output}>{row.error ?? row.output ?? `${row.format.toUpperCase()} · ${sizeLabel(row.size)}`}</span>
+                  {compressing ? <span>{row.format.toUpperCase()} · {compressionSize(row.size)}</span> :
+                    <span title={row.error ?? row.output}>{row.error ?? row.output ?? `${row.format.toUpperCase()} · ${sizeLabel(row.size)}`}</span>}
                 </div>
-                <FormatSelect value={row.target} formats={row.formats} disabled={busy || row.state === 'done'} label={`Formato de ${row.name}`} onChange={(value) => setTarget(row.id, value)} />
-                 <span className={`row-status ${row.state}`} role="status">
-                  {row.state === 'error' ? <><CircleAlert size={15} />Falhou</> : row.state === 'done' ? <><Check size={16} />Pronto</> : row.state === 'running' ? <><LoaderCircle size={16} className="spin" />{row.detail?.percent === undefined ? 'Convertendo' : `${row.detail.percent}%`}</> : 'Na fila'}
+                {compressing ? row.compressionTarget ? <FormatSelect value={row.compressionTarget} formats={row.compressionFormats}
+                  label={`Saída de ${row.name}`} disabled={busy}
+                  onChange={(compressionTarget) => setRows(current => current.map(item => item.id === row.id ? { ...item, compressionTarget, compress: queued } : item))} /> : <span /> :
+                  <FormatSelect value={row.target} formats={row.formats} disabled={busy || row.state === 'done'} label={`Formato de ${row.name}`} onChange={(value) => setTarget(row.id, value)} />}
+                <span className={`row-status ${row.state}`} role="status">
+                  {!supported ? null : row.state === 'error' ? <><CircleAlert size={15} />Falhou</> : row.state === 'done' ? <><Check size={16} />Pronto</> : row.state === 'running' ? <><LoaderCircle size={16} className="spin" />{row.detail?.percent === undefined ? (compressing ? 'Comprimindo' : 'Convertendo') : `${row.detail.percent}%`}</> : 'Na fila'}
                 </span>
                 <button className="icon-button remove" title="Remover arquivo" aria-label={`Remover ${row.name}`} disabled={busy} onClick={() => {
                   void api?.removeFile(row.id).then(() => setRows((current) => current.filter((item) => item.id !== row.id))).catch(() => setNotice('Não foi possível remover o arquivo.'))
                 }}><X size={16} /></button>
+                {compressing && <div className="compression-detail">
+                  {!supported ? <p className="compression-unavailable">Compressão indisponível para áudio.</p> : row.state === 'done' ? <>
+                    {row.output && <p className="compression-output-name" title={row.output}>{row.output}</p>}
+                    {row.outputSize !== undefined && <CompressionResult original={row.size} final={row.outputSize} />}
+                  </> : <>
+                    <CompressionControls file={row} spec={row.spec} disabled={busy} error={byId.get(row.id) || ''} onChange={(spec) => setCompression(row.id, spec)} />
+                    {row.error && <p className="compression-error" role="status">{row.error}</p>}
+                  </>}
+                </div>}
               </li>
             })}
           </ul>}
           <div className="queue-foot">
             {rows.length ? <><span>{waiting.length} aguardando · {completed} concluído(s){failed ? ` · ${failed} com falha` : ''}</span>
               {completed > 0 && <button className="text-button" onClick={() => void api?.openDestination().then((error) => { if (error) setNotice('Não foi possível abrir a pasta.') }).catch(() => setNotice('Não foi possível abrir a pasta.'))}>Abrir última pasta <ArrowRight size={14} /></button>}</> :
-              <FormatLegend />}
+              <FormatLegend mode={mode} />}
           </div>
         </section>
 
         <aside className="panel output" aria-labelledby="output-title">
           <div className="panel-head"><div className="panel-heading"><Settings2 size={18} /><h2 id="output-title">Saída</h2></div></div>
           <div className="output-body">
-            <div className="field">
+            {compressing ? <div className="field compression-guide">
+              <h3>Meta por arquivo</h3>
+              <p>Escolha a saída na fila. A qualidade e a resolução podem diminuir.</p>
+            </div> : <div className="field">
               <h3>Formato do lote</h3>
               <FormatSelect value={shared} formats={commonFormats} disabled={busy || !commonFormats.length} label="Formato do lote" onChange={setBatch}
                 placeholder={!waiting.length ? 'Adicione arquivos' : !commonFormats.length ? 'Defina por arquivo' : 'Escolher formato'} />
               <p>Você também pode definir a saída de cada arquivo na fila.</p>
-            </div>
+            </div>}
             {mp4Video && <div className="field">
               <label htmlFor="video-profile">Modo de vídeo MP4</label>
               <span className="select-wrap">
@@ -388,21 +430,21 @@ function App() {
                 : <p id="folder-hint">Digite o caminho ou clique no ícone da pasta.</p>}
             </div>
             <div className="output-action">
-              <button className="button primary" onClick={() => void start()} disabled={busy || !hasDestination || !waiting.length || !api}>
+              <button className="button primary" onClick={() => void start()} disabled={busy || !hasDestination || !waiting.length || !api || invalid}>
                 {running ? <LoaderCircle size={18} className="spin" /> : <ArrowRight size={18} />}
-                {running ? 'Convertendo…' : 'Converter arquivos'}
+                {compressing ? (running ? 'Comprimindo…' : 'Comprimir arquivos') : (running ? 'Convertendo…' : 'Converter arquivos')}
               </button>
               {running && activeVideo
                 ? <div className="conversion-meter">
                   <div><strong>{videoSteps[activeVideo.phase]}</strong>{activeVideo.percent !== undefined && <span>{activeVideo.percent}%</span>}</div>
-                  <progress aria-label="Progresso da conversão de vídeo" max={100} value={activeVideo.percent} />
+                  <progress aria-label={compressing ? 'Progresso da compressão de vídeo' : 'Progresso da conversão de vídeo'} max={100} value={activeVideo.percent} />
                   <small>{[
                     activeVideo.elapsed !== undefined
                       ? `${durationLabel(activeVideo.elapsed)}${activeVideo.total ? ` / ${durationLabel(activeVideo.total)}` : ''}` : '',
                     activeVideo.speed ? `${fileSize.format(activeVideo.speed)}×` : '',
                   ].filter(Boolean).join(' · ')}</small>
                 </div>
-                : <span className="action-hint">{running ? 'Acompanhe o status na fila.' : !waiting.length ? 'Adicione arquivos para começar.' : !hasDestination ? 'Informe uma pasta para continuar.' : `${waiting.length} ${waiting.length === 1 ? 'arquivo pronto' : 'arquivos prontos'} para converter.`}</span>}
+                : <span className="action-hint">{running ? 'Acompanhe o status na fila.' : invalid ? 'Revise as metas destacadas na fila.' : !waiting.length ? (completed ? 'Adicione outros arquivos ou abra a pasta.' : compressing ? 'Adicione imagens ou vídeos para começar.' : 'Adicione arquivos para começar.') : !hasDestination ? 'Informe uma pasta para continuar.' : `${waiting.length} ${waiting.length === 1 ? 'arquivo pronto' : 'arquivos prontos'} para ${compressing ? 'comprimir' : 'converter'}.`}</span>}
             </div>
           </div>
         </aside>

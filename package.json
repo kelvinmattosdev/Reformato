@@ -2,7 +2,7 @@
   "name": "reformato",
   "productName": "Reformato",
   "desktopName": "reformato.desktop",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "private": true,
   "description": "Conversor de arquivos local e em lote para desktop.",
   "author": {
@@ -23,7 +23,8 @@
     "check": "npm test && npm run build",
     "pack": "npm run build && electron-builder --dir --publish never",
     "dist:linux": "npm run build && electron-builder --linux AppImage deb --x64 --publish never",
-    "dist:win": "npm run build && electron-builder --win nsis --x64 --publish never"
+    "dist:win": "npm run build && electron-builder --win nsis --x64 --publish never",
+    "dist:mac": "npm run build && electron-builder --mac dmg --publish never"
   },
   "dependencies": {
     "electron-updater": "^6.8.3",
@@ -51,6 +52,7 @@
     "publish": { "provider": "github", "owner": "kelvinmattosdev", "repo": "Reformato" },
     "linux": { "target": ["AppImage", "deb"], "category": "Utility", "icon": "build/icon.png", "syncDesktopName": true },
     "appImage": { "artifactName": "Reformato-${version}-linux-x64.AppImage" },
+    "mac": { "target": "dmg", "category": "public.app-category.utilities", "icon": "build/icon.png", "artifactName": "Reformato-${version}-mac-${arch}.${ext}" },
     "win": { "target": "nsis", "icon": "build/icon.png" },
     "nsis": { "artifactName": "Reformato-Setup-${version}-x64.exe", "oneClick": false }
   }
