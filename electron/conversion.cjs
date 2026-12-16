@@ -223,11 +223,12 @@ async function convertFile(input, target, destination, executable, options) {
   const output = path.join(temporary, `saida.${target}`)
   try {
     if (images.includes(source)) await encodeImage(input, source, target, output, executable)
-    else if (((['win32', 'darwin'].includes(process.platform) && source === 'tta') || (appleSilicon && source === 'sbc')) &&
+    else if (((['win32', 'darwin'].includes(process.platform) && source === 'tta') || (appleSilicon && ['sbc', 'spx'].includes(source))) &&
       (target === 'mp4' || media.audio[canonical(target)]?.codec === 'aac')) {
       // Normalize o layout do áudio antes de aplicar o filtro AAC nesses motores.
       const pcm = path.join(temporary, 'entrada.wav')
-      await runFfmpeg(['-f', source, '-i', input, '-map', '0:a:0', '-c:a', 'pcm_s32le',
+      const decoder = source === 'spx' ? ['-c:a', 'speex'] : []
+      await runFfmpeg(['-f', media.audio[source].input, ...decoder, '-i', input, '-map', '0:a:0', '-c:a', 'pcm_s32le',
         '-map_metadata', '-1', '-f', 'wav', pcm], () => 'Não foi possível ler a mídia.', executable)
       await encodeMedia(pcm, 'wav', target, output, executable, options)
     } else await encodeMedia(input, source, target, output, executable, options)
