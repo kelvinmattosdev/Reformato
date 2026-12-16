@@ -13,6 +13,8 @@ const run = promisify(execFile)
 const allExtensions = (group) => Object.entries(group)
   .flatMap(([name, entry]) => [name, ...(entry.aliases ?? [])])
 const audioExtensions = allExtensions(media.audio)
+const inputOnly = process.platform === 'darwin' && process.arch === 'arm64' ? ['amr', 'spx'] : []
+const fixture = ext => path.join(__dirname, `fixture.${ext}`)
 const videoExtensions = allExtensions(media.video)
 const audioDecoder = {
   libmp3lame: 'mp3', libvorbis: 'vorbis', libopencore_amrnb: 'amr_nb', dca: 'dts',
@@ -63,6 +65,14 @@ test('all audio extensions can be written, decoded, reimported and extracted fro
       const source = sourceFormat(`file.${extension}`)
       const entry = media.audio[source]
       assert.ok(supported.includes(extension))
+      if (inputOnly.includes(extension)) {
+        assert.ok(!formatsFor('mp4').includes(extension))
+        assert.ok(!formatsFor('wav').includes(extension))
+        await assert.rejects(convertFile(sound, extension, folder), /não disponível/)
+        const wav = await convertFile(fixture(extension), 'wav', folder)
+        assert.deepEqual((await decode(path.join(folder, wav))).audio, ['pcm_s16le'])
+        return
+      }
       assert.ok(formatsFor('mp4').includes(extension))
       assert.ok(formatsFor('wav').includes(extension) || extension === 'wav')
       assert.ok(!formatsFor(source).includes(extension))
@@ -111,7 +121,7 @@ test('handles raw M4V and normalizes audio layout and timing for AAC and DV', as
   const { sound, clip } = await generateReference(folder)
   for (const extension of ['sbc', 'spx', 'tta']) {
     await t.test(`${extension} → AAC`, async () => {
-      const input = path.join(folder, await convertFile(sound, extension, folder))
+      const input = inputOnly.includes(extension) ? fixture(extension) : path.join(folder, await convertFile(sound, extension, folder))
       const output = path.join(folder, await convertFile(input, 'aac', folder))
       assert.deepEqual((await decode(output)).audio, ['aac'])
     })
@@ -153,7 +163,7 @@ test('complete media conversion matrix', { skip: !process.env.REFORMATO_FULL_MAT
     await mkdir(dir)
     for (const extension of extensions) {
       const canonical = sourceFormat(`media.${extension}`)
-      const file = extension === path.extname(reference).slice(1)
+      const file = inputOnly.includes(extension) ? fixture(extension) : extension === path.extname(reference).slice(1)
         ? reference : path.join(dir, await convertFile(reference, extension, dir))
       sources.push({ extension, canonical, file })
     }

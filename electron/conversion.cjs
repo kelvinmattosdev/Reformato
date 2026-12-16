@@ -13,6 +13,9 @@ const images = ['png', 'jpg', 'webp', 'avif', 'bmp', 'tiff', 'gif']
 const imageOutputs = ['png', 'jpg', 'jpeg', 'webp', 'avif', 'bmp', 'tiff', 'tif', 'gif']
 const extensions = (group) => Object.entries(group).flatMap(([name, entry]) => [name, ...(entry.aliases ?? [])])
 const audio = extensions(media.audio)
+const appleSilicon = process.platform === 'darwin' && process.arch === 'arm64'
+// O motor nativo ARM não inclui os encoders externos de AMR-NB e Speex.
+const audioOutputs = appleSilicon ? audio.filter(ext => ext !== 'spx' && ext !== 'amr') : audio
 const video = extensions(media.video)
 const aliases = new Map([
   ['jpeg', 'jpg'], ['tif', 'tiff'],
@@ -55,9 +58,9 @@ function formatsFor(source) {
     return imageOutputs.filter((format) => canonical(format) !== source &&
       (format !== 'webp' || ['png', 'jpg'].includes(source)))
   }
-  if (Object.hasOwn(media.audio, source)) return [...audio, 'mp4'].filter((format) => canonical(format) !== source)
+  if (Object.hasOwn(media.audio, source)) return [...audioOutputs, 'mp4'].filter((format) => canonical(format) !== source)
   if (Object.hasOwn(media.video, source)) {
-    return [...video, ...(media.video[source].silent ? [] : audio)].filter((format) => canonical(format) !== source)
+    return [...video, ...(media.video[source].silent ? [] : audioOutputs)].filter((format) => canonical(format) !== source)
   }
   return []
 }
@@ -114,7 +117,7 @@ async function encodeMedia(input, source, target, output, executable, { videoPro
   const mappings = audioOnly ? ['-map', '0:a:0', '-vn'] : ['-map', '0:V:0', ...(silentOutput ? ['-an'] : ['-map', '0:a:0?'])]
   const inputOptions = typeof origin.input === 'string'
     ? ['-f', origin.input] : ['-format_whitelist', origin.input.join(',')]
-  if (origin.decoder) inputOptions.push('-c:a', origin.decoder)
+  if (origin.decoder) inputOptions.push('-c:a', appleSilicon && source === 'spx' ? 'speex' : origin.decoder)
   const mp4Video = outputName === 'mp4' && !audioOnly
   const mayCopy = mp4Video && videoProfile === 'automatic' && ['mov', 'm4v', 'mkv'].includes(source)
   const light = mp4Video && videoProfile === 'light'
@@ -220,11 +223,11 @@ async function convertFile(input, target, destination, executable, options) {
   const output = path.join(temporary, `saida.${target}`)
   try {
     if (images.includes(source)) await encodeImage(input, source, target, output, executable)
-    else if (process.platform === 'win32' && source === 'tta' &&
+    else if (((['win32', 'darwin'].includes(process.platform) && source === 'tta') || (appleSilicon && source === 'sbc')) &&
       (target === 'mp4' || media.audio[canonical(target)]?.codec === 'aac')) {
-      // FFmpeg 6 no Windows não aceita a mudança de layout de alguns fluxos TTA no filtro AAC.
+      // Normalize o layout do áudio antes de aplicar o filtro AAC nesses motores.
       const pcm = path.join(temporary, 'entrada.wav')
-      await runFfmpeg(['-f', 'tta', '-i', input, '-map', '0:a:0', '-c:a', 'pcm_s32le',
+      await runFfmpeg(['-f', source, '-i', input, '-map', '0:a:0', '-c:a', 'pcm_s32le',
         '-map_metadata', '-1', '-f', 'wav', pcm], () => 'Não foi possível ler a mídia.', executable)
       await encodeMedia(pcm, 'wav', target, output, executable, options)
     } else await encodeMedia(input, source, target, output, executable, options)

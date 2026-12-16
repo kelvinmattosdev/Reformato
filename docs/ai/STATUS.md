@@ -1,4 +1,5 @@
-# Prévia local — Windows 11, Node 26.13.1 · 16/12/2026 19:20 -03
+# Reformato 1.1.0 — Windows 11, Node 26.13.1 · 16/12/2026
+- Push 4920622 confirmado. CI 49928401493: Windows e Linux PASS. NSIS local validado com SHA-512 e smoke do app empacotado. macOS FAIL em codecs de áudio: normalizar TTA/SBC antes de AAC e restringir AMR/SPX a entrada em Apple Silicon por ausência dos encoders no motor nativo. Testar leitura com tons de 440 Hz gerados por FFmpeg. Próximo: validar o novo CI nos quatro alvos antes de publicar uma release.
 Base main fbfd754 + diff local. Sem publicação.
 - PASS npm ci; node --test test/compression.test.cjs test/conversion.test.cjs (8 passaram); scripts/check-compression-ipc.cjs em Electron, erro recuperável e WebP 69.036 / 70.000 bytes. Primeiro teste de IPC falhou na limpeza por lock do Sharp no Windows; corrigido com leitura em buffer.
 - PASS JPEG de teste 22.659.702 → 9.940.392 bytes com teto 10 MB. Alterações em electron/{compression,main,conversion}.cjs, testes, script e README.

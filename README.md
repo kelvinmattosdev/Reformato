@@ -143,6 +143,8 @@ Os testes padrão gravam, abrem e reimportam amostras das extensões. O workflow
 
 ## Limitações
 
+- No macOS Apple Silicon, o motor nativo não oferece os codificadores AMR e SPX. Essas extensões são apenas de entrada nessa arquitetura.
+
 - SVG editável, imagens animadas, imagens com várias páginas e entradas TS/MTS/M2TS não são suportados nesta versão.
 - JPG/JPEG e BMP achatam transparência sobre branco. Vídeos mantêm a primeira faixa de vídeo e a primeira de áudio, quando compatíveis com a saída; legendas não são copiadas.
 - Presets com requisitos rígidos, como DV e AMR, podem ajustar resolução, taxa de quadros ou parâmetros do áudio.
